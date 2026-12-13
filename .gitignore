@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.pyc
+uv.lock
+.env
+.env.*
+# 数据不进仓库（默认在 LINK2KB_HOME，这里防误放）
+data/
+kb/
+logs/
+.browser-profile/
+*.mp4

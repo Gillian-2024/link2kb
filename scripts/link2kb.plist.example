@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- 例行任务模板：把 __REPO__ / __UV__ / __DATA__ 换成你的路径后放进 ~/Library/LaunchAgents/ -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>local.link2kb.update</string>
+  <!-- 每天 12:30 触发，link2kb update 内部判断距上次成功满约 3 天才真正执行；睡眠错过会在唤醒后补跑 -->
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string><string>-c</string>
+    <string>cd __REPO__ &amp;&amp; exec __UV__ run link2kb update</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>LINK2KB_HOME</key><string>__DATA__</string>
+    <key>PYTHONUNBUFFERED</key><string>1</string>
+  </dict>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>30</integer></dict>
+  <key>StandardOutPath</key><string>__DATA__/logs/update.log</string>
+  <key>StandardErrorPath</key><string>__DATA__/logs/update.log</string>
+</dict>
+</plist>
