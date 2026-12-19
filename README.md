@@ -1,64 +1,79 @@
 # link2kb
 
-一个链接进，一篇可检索的知识出：抓取小红书等平台内容，转写、OCR、纠错、整理后入库 OpenViking，支持自然语言调取。
+把有权使用的内容整理成可检索的 Markdown。先用本地清单找出还有哪些笔记缺原件、缺成稿，再按需做视频转写、图文识别、纠错和检索。
 
 ## 我在做什么
 
-刷到好内容时，收藏夹只解决了「存下来」，没解决「以后找得到、看得懂」。视频里说的话搜不到，图片里的字搜不到，过几个月连自己收藏过什么都不记得。
+收藏过的内容，常常只剩一个链接。想再找到视频里的一句话，需要知道原文在哪、语音识别有没有听错、关键词能不能搜到。link2kb 保留原件和纠错依据，把它们整理到按作者和主题索引的知识库中。
 
-link2kb 想把这件事变成一句话：丢一个链接进来，它自动把内容抓下来、把视频里说的话和画面里的字都转成文字、纠正识别错误、写好摘要和要点，存成一篇 Markdown，再导入本地知识库。之后用自然语言提问就能找回来，比如「之前收藏的那篇平价登山鞋推荐了哪几款」。
-
-先做小红书，架构按「平台适配器 + 通用流水线」拆开，之后接 B 站、抖音、微信公众号、新闻资讯，只需要新增一个适配器。
+当前适配小红书。**离线核对**只读取本地导出和归档，不登录、不访问平台、不调用模型。**在线采集和内容加工**有额外权限和外部服务要求，见下文。
 
 ## 做了什么
 
 | 日期 | 进展 |
 |---|---|
-| 12-13 | 跑通小红书全链路：拟人化抓取 → 视频下载 → 本地语音转写 → 本地 OCR（图片文字 + 视频画面字幕）→ LLM 纠错整理 + 机器核验 → Markdown 成稿 → 完整性校验 → 订阅与每 3 天例行增量；用两位博主共 67 条笔记（43 条视频）实测，校验 0 异常。重构为平台无关的 `link2kb` 包与命令行，9 项单元测试 |
+| 12-20 | 新增[离线收件箱](link2kb/inbox.py)。合并 TXT、RSS 和 Atom 导出，按笔记 ID 去重，对照原件与成稿。新增 4 项测试，覆盖重复、缺件、异常输入和离线运行。 |
+| 12-13 | 将采集、媒体处理、纠错、成稿、校验和 OpenViking 接口整理成 Python 包，首批 9 项单元测试。旧流程的归档校验结果与新包端到端验证分开记录。 |
 
-**当前状态**：流水线各环节已在真实数据上分别跑通；整合后的 `link2kb` 命令在测试数据上跑通了成稿、校验和纠错。以下还没做完：
-
-- [ ] 用整合后的 `link2kb` 命令对全量数据跑一遍端到端（含画面字幕参与的新版纠错）
-- [ ] 导入 OpenViking 并实测 `link2kb ask` 的检索效果
-- [ ] 用 `link2kb update` 接管例行任务
-- [ ] 接入 B 站、抖音、微信公众号、新闻资讯
+**验收范围**　离线清点和核心逻辑使用虚构数据验证。完整订阅周期、真实新增自动入库、其他平台接入均未作为本版本的验收结果。仓库不含个人数据、日报、登录态或已启用的定时任务。
 
 ## 你想用，怎么做
 
-**环境**：macOS（Apple Silicon，转写用 mlx-whisper）、Python 3.11–3.13、[uv](https://docs.astral.sh/uv/)、ffmpeg。入库和检索需要本机跑着 [OpenViking](https://github.com/volcengine/OpenViking) 并装好 `ov` 命令；不装也能用，只是跳过入库。
+### 1. 先用两条虚构链接试跑
+
+在仓库根目录运行（例如先用 `git clone https://github.com/Gillian-2024/link2kb.git` 克隆，再进入 `link2kb`），离线核对只需要 Python 3.11–3.13 标准库。示例使用临时空目录，不会改动已有知识库。
 
 ```bash
-git clone https://github.com/Gillian-2024/link2kb.git && cd link2kb
-uv sync && uv run playwright install chromium
-export LINK2KB_HOME=~/link2kb-data              # 数据放哪，默认就是这个
-export LINK2KB_LLM_BASE_URL=https://你的网关      # 任意 Anthropic Messages 兼容接口
-export LINK2KB_LLM_API_KEY=你的密钥
-export LINK2KB_MODEL=claude-sonnet-5           # 你的网关里的模型名
-
-uv run link2kb add "<小红书笔记链接，或整段分享口令>"   # 也可以是作者主页链接，会抓全部笔记
-uv run link2kb ask "平价登山鞋推荐了哪几款"
+demo=$(mktemp -d)
+cat > "$demo/links.txt" <<'TXT'
+https://www.xiaohongshu.com/explore/aaaaaaaaaaaaaaaaaaaaaaaa
+https://www.xiaohongshu.com/discovery/item/aaaaaaaaaaaaaaaaaaaaaaaa?source=demo
+TXT
+LINK2KB_HOME="$demo" python3 -m link2kb.inbox "$demo/links.txt"
 ```
 
-首次运行会弹出浏览器，扫码登录小红书。登录态存在数据目录，之后复用。**建议用小号**。
+预期为去重后 1 条、重复 1 条、待导入 1 条。换成自己的本地文件时，将 `LINK2KB_HOME` 指向独立的 link2kb 数据目录。可一次传入多个文件，例如 `python3 -m link2kb.inbox links.txt saved.rss export.atom`。
 
-其他命令：
+- 每个文件最多 5 MB，UTF-8。TXT 每行一条完整链接。RSS/Atom 读取条目的 link、guid 或 id。只接受本地普通文件，不跟随输入文件的符号链接，不解析 DTD。
+- 结果以 JSON 输出到终端，包含笔记 ID，仍应按私人数据保管。链接参数、文件路径和原文不输出。短链不展开，条目有多个不同笔记 ID 时留待核对。文件与条目序号从 1 开始。发现异常时保留其余结果，并以非零状态退出。
+- 同一 ID 在不同文件、不同 URL 形式下只算一条。置顶、标题和顺序不参与判断。**待导入只说明本地没找到对应文件**，不能据此判断刚刚发布，也不能证明作者归属。空数据目录会让全部有效链接显示为待导入。
+
+|本地状态|原件 item.json|成稿 Markdown|建议|
+|---|---|---|---|
+|待导入|无|无|先核对来源、作者、日期和使用权限|
+|待整理|有|无|检查下游处理记录|
+|缺原文|无|有|先备份成稿、找回原件，暂缓重建|
+|原文与成稿齐全|有|有|内容完整性另用 check 检查|
+
+以上仅按标准路径、文件名和非空文件判断。清点不写入状态，不拉取订阅源，不自动转入采集流程。
+
+### 2. 使用完整工具链
+
+本地测试环境为 macOS、Apple Silicon、Python 3.12。完整功能依赖 uv、ffmpeg，浏览器适配器另需 Chromium。运行下列安装命令需要网络。检索需要已配置的 [OpenViking](https://github.com/volcengine/OpenViking) 和 `ov` 命令。
 
 ```bash
-uv run link2kb subscribe "<作者主页链接>" --name 某博主   # 订阅，例行任务会抓它的增量
-uv run link2kb update --force                          # 立即抓一遍订阅增量
-uv run link2kb rebuild                                 # 只重跑下游（不抓取）
-uv run link2kb check                                   # 完整性校验
+uv sync
+export LINK2KB_HOME=~/link2kb-data
+uv run link2kb --help
 ```
 
-例行任务（每 3 天抓一次订阅增量）：把 `scripts/link2kb.plist.example` 里的 `__REPO__`、`__UV__`、`__DATA__` 换成你的路径，放进 `~/Library/LaunchAgents/` 后 `launchctl load`。
+|命令|影响范围|
+|---|---|
+| `check` | 检查已有归档，写入 kb/CHECK.md。订阅漏项对照上次保存的列表，不刷新主页。 |
+| `ask` | 查询已配置的 OpenViking 索引。 |
+| `rebuild` | 可能下载缺失媒体、请求模型、重建成稿及同步索引。会清理派生目录下没有对应原件的成稿。仅在备份后对专用目录使用。 |
+| `add`、`subscribe`、`update` | 会访问平台或外部服务。subscribe 会立即执行首次采集。只在具有明确授权时使用，遇到登录异常、验证或访问限制应停止。 |
+
+不要将手工维护的笔记或第三方归档直接放进工具管理的 `kb/`。整理阶段可能将正文、转写和图片识别结果发送到配置的模型服务，请在使用前确认数据权限。
 
 ## 怎么做到的
 
-每一步只处理新增或过期的内容，结果缓存在条目目录，重跑不会重复花时间和钱。
+媒体处理会复用已有文件。成稿和目录会全量重建，外部调用可能产生费用。
 
 | 步骤 | 文件 | 做法 |
 |---|---|---|
-| 抓取 | `platforms/xiaohongshu.py` | Playwright 驱动有界面的浏览器，单线程、随机停顿、滚动、每 15 条长休息；从页面内嵌的 `window.__INITIAL_STATE__` 取数据，不调私有签名接口、不注入 Cookie |
+| 清点 | `inbox.py` | 本地导出与归档按 ID 核对，独立运行 |
+| 采集 | `platforms/xiaohongshu.py` | 浏览器适配器，输出统一条目和原始资料 |
 | 下载 | `media.py` | 视频直接走 CDN，4 路并发；先写临时文件再改名，中断不留坏文件 |
 | 转写 | `media.py` | 本机 mlx-whisper（large-v3-turbo）；无人声视频常被识别出「字幕志愿者」之类的幻觉句，识别后标成「未识别到人声」 |
 | OCR | `media.py` | 本机 RapidOCR：图片里的文字，以及视频画面字幕（每 2 秒取一帧、只看下方字幕区、过滤时间码和水印、跨帧去重） |
@@ -76,7 +91,7 @@ uv run link2kb check                                   # 完整性校验
 
 ## 数据放在哪
 
-代码仓库不存任何数据和密钥。数据目录由 `LINK2KB_HOME` 指定：
+请把数据和密钥放在仓库之外。数据目录由 `LINK2KB_HOME` 指定：
 
 ```text
 $LINK2KB_HOME/
@@ -86,7 +101,7 @@ $LINK2KB_HOME/
   logs/  .browser-profile/             日志、登录态
 ```
 
-`data/raw` 是原件，生成后不改；`kb/` 全是派生物，删了能重建。
+`data/raw` 是原件，生成后不改；`kb/` 全是派生物，重建前先备份。
 
 ## 配置
 
@@ -110,7 +125,7 @@ uv run python -m unittest discover tests   # 不联网、不调模型
 
 ## 边界
 
-- **仅供个人学习检索**。小红书用户协议禁止未经授权的自动化抓取；请只抓公开内容、控制频率、不要再分发或商用。抓取内容的版权归原作者。
+- **仅供个人学习检索**。遵守平台规则和授权范围，公开可见不等于允许自动采集。内容版权归原作者。
 - 平台改版可能让抓取失效，需要修对应的适配器；下游不受影响。
 - AI 纠错没有逐句人工复核；拿不准时宁可不改，所以仍可能残留错字。
 - 摘要只依据内容本身，不核查作者观点对错。
